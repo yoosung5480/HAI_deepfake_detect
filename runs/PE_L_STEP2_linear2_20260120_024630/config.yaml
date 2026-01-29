@@ -1,0 +1,41 @@
+run_id: '20260120_024630'
+world_size: 1
+model_cfg:
+  encoder_name: PE-Core-L14-336
+  encoder_ckpt_path: null
+  head_type: linear2
+  num_classes: 2
+  head_model_name: linear2
+  head_model_ckpt_path: null
+  hai_model_name: PE_L_STEP2_linear2
+  hai_model_ckpt_path: /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_case2_linear2_20260117_174407/checkpoints/epoch_16.pt
+train_policy:
+  freeze_backbone: true
+  unfreeze_layers:
+  - ln_pre
+  - ln_post
+  - ln_1
+  - ln_2
+lora_cfg:
+  target_modules:
+  - attn.out_proj
+  - mlp.c_proj
+  rank: 8
+  alpha: 16
+  dropout: 0.1
+  bias: none
+  use_rslora: false
+  use_dora: false
+loss_cfg:
+  ce_labels: 1.0
+  label_smoothing: 0.1
+  uniformity: 0.0
+  real_alignment_labels: 0.0
+  fake_alignment_labels: 0.0
+epochs: 10
+batch_size: 64
+image_size:
+- 336
+- 336
+base_lr: 5.0e-05
+min_lr: 5.0e-06

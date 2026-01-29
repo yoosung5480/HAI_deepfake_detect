@@ -1,0 +1,35 @@
+생성형 기반
+- SiT   # GAN기반인듯
+- DiT   # GAN기반인듯
+- fsgan # gan기반이라고 적혀있는데, faceswap마냥 잘돼있음                                       686 * 32
+- 
+
+얼굴swap
+- e4s           # 디퓨전인가 싶을정도 이긴한데, 약간 고화질로 잘만듦.                           718 * 32
+- facevid2vid   # FF기반 생성 방식과 비슷해보임
+- 
+
+
+얼굴 reenactment
+- hyperrenenact # FF기반과 비슷해 보이지만, face reenactment라서 지금 내가 꼭 필요한거 같음.        587 * 32 
+- wav2lip       # 실제 얼굴 그대로인데, 입모양만 달라지나봄. 존나 어려운 테스크일거같음.            
+
+
+real 인거같은 데이터
+- frames        # 다른 생성형 폴더안에 frames로 안있고, root이름 자체가 frames임. 내용도 원본 같고..라고 생각했는데, fake인거같음. 870-001 보니깐 좀 이상함
+- tspm          # 레전드 성능 좋은 딥페이크거나, 아니면 그냥 이게 real맞는거 같은데..
+
+
+
+# Fake 65k
+DIFF 25k 
+e4s 10k 
+fsgan 5k 
+hyper 15k
+wav2lip 10k
+
+# real 80k
+DIFF 25k
+FF_youtube 20k
+CelebV2 30k
+FF_actor 5k 
