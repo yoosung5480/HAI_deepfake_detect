@@ -13,7 +13,7 @@ from src.config import HAITrainPolicy, HAILoRAConfig
 import src.config as C
 
 from src.encoders import pe
-from src.heads.head import LinearProbe, LinearProbe2, LinearProbe3, CosineLinearProbe2, CosineLinearProbe3, EmbedMLP3_Linear, EmbedMLP3_Linear2
+import src.heads.head  as H
 import yaml
 from pathlib import Path
 
@@ -229,14 +229,11 @@ def build_hai_model_from_config(
 ) -> HAI:
     """
     HAI 모델 빌더 (확장형)
+    아키텍쳐만 config에서 읽어와서 반환한다.
+    incremental 훈련을 위해서는 다시 model.load() 과정이 필요하다.
+    load 책임은 이 api에 있지 않다.
+    -> load_hai_model_from_run 에 load책임이 있다.
 
-    우선순위:
-    1) cfg.hai_model_ckpt_path 가 있으면
-       → HAI(backbone+head) 전체 가중치 로드
-    2) 없고 cfg.encoder_ckpt_path 가 있으면
-       → backbone만 로드 + 새 head 조립
-    3) 둘 다 없으면
-       → scratch 모델 반환
     """
 
     # --------------------------------------------------------
@@ -253,49 +250,70 @@ def build_hai_model_from_config(
     # 1. Head 생성 (항상 구조는 필요)
     # --------------------------------------------------------
     if cfg.head_type == "linear":
-        head = LinearProbe(
+        head = H.LinearProbe(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False
         )
     elif cfg.head_type == "linear2":
-        head = LinearProbe2(
+        head = H.LinearProbe2(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False
         )
     elif cfg.head_type == "linear3":
-        head = LinearProbe3(
+        head = H.LinearProbe3(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False
         )
     elif cfg.head_type == "cosine_linear2":
-        head = CosineLinearProbe2(
+        head = H.CosineLinearProbe2(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False
         )
     elif cfg.head_type == "cosine_linear3":
-        head = CosineLinearProbe3(
+        head = H.CosineLinearProbe3(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False
         )
     elif cfg.head_type == "embed_mlp3_linear":
-        head = EmbedMLP3_Linear(
+        head = H.EmbedMLP3_Linear(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
             detach_classifier_inputs=False,
         )
     elif cfg.head_type == "embed_mlp3_linear2":
-        head = EmbedMLP3_Linear2(
+        head = H.EmbedMLP3_Linear2(
+            input_dim=feat_dim,
+            num_classes=cfg.num_classes,
+            normalize_inputs=True,
+            detach_classifier_inputs=False,
+        )
+    elif cfg.head_type == "multi_head_linear2":
+        head = H.MultiHeadLinear2(
+            input_dim=feat_dim,
+            num_classes=cfg.num_classes,
+            normalize_inputs=True,
+            detach_classifier_inputs=False,
+        )        
+    elif cfg.head_type == "multi_3_head_linear2":
+        head = H.Multi3HeadLinear2(
+            input_dim=feat_dim,
+            num_classes=cfg.num_classes,
+            normalize_inputs=True,
+            detach_classifier_inputs=False,
+        )
+    elif cfg.head_type == "transformerlike_head":
+        head = H.TransformerHead(
             input_dim=feat_dim,
             num_classes=cfg.num_classes,
             normalize_inputs=True,
@@ -316,51 +334,11 @@ def build_hai_model_from_config(
     )
 
     # --------------------------------------------------------
-    # 3. [최우선] HAI 전체 모델 ckpt 로드
-    # --------------------------------------------------------
-    if cfg.hai_model_ckpt_path is not None:
-        if not os.path.exists(cfg.hai_model_ckpt_path):
-            raise FileNotFoundError(
-                f"HAI model checkpoint not found: {cfg.hai_model_ckpt_path}"
-            )
-
-        model.load(cfg.hai_model_ckpt_path, strict=True)
-
-    # --------------------------------------------------------
-    # 4. Encoder ckpt만 있는 경우
-    # --------------------------------------------------------
-    elif cfg.encoder_ckpt_path is not None:
-        if not os.path.exists(cfg.encoder_ckpt_path):
-            raise FileNotFoundError(
-                f"Encoder checkpoint not found: {cfg.encoder_ckpt_path}"
-            )
-
-        state = torch.load(cfg.encoder_ckpt_path, map_location="cpu")
-
-        # YOLO / ultralytics / PE 스타일 대응
-        if isinstance(state, dict) and "model" in state:
-            state = state["model"]
-
-        # encoder-only checkpoint 대응
-        model.backbone.load_state_dict(state, strict=False)
-
-    # --------------------------------------------------------
-    # 5. Head ckpt (선택적, 있으면 로드)
-    # --------------------------------------------------------
-    if cfg.head_model_ckpt_path is not None:
-        if not os.path.exists(cfg.head_model_ckpt_path):
-            raise FileNotFoundError(
-                f"Head checkpoint not found: {cfg.head_model_ckpt_path}"
-            )
-
-        head_state = torch.load(cfg.head_model_ckpt_path, map_location="cpu")
-        model.head.load_state_dict(head_state, strict=True)
-
-    # --------------------------------------------------------
     # 7. LoRA 적용 (ckpt 유무와 무관, 항상 마지막)
     # --------------------------------------------------------
     if lora_config is not None:
         model.lora_cfg = lora_config
+        print("from : ", lora_config, " lora_config alplied")
         model._apply_lora()
     
     # --------------------------------------------------------
@@ -368,15 +346,56 @@ def build_hai_model_from_config(
     # --------------------------------------------------------
     if train_policy is not None:
         model.train_policy = train_policy
+        print("from : ", train_policy, " train_policy alplied")
         model._apply_train_policy()
 
+    # --------------------------------------------------------
+    # 3. [최우선] HAI 전체 모델 ckpt 로드
+    # --------------------------------------------------------
+    # if cfg.hai_model_ckpt_path is not None:
+    #     if not os.path.exists(cfg.hai_model_ckpt_path):
+    #         raise FileNotFoundError(
+    #             f"HAI model checkpoint not found: {cfg.hai_model_ckpt_path}"
+    #         )
+    #     print("from : ", cfg.hai_model_ckpt_path, " weight uploaded")
+    #     model.load(cfg.hai_model_ckpt_path, strict=True)
+
+    # # # --------------------------------------------------------
+    # # # 4. Encoder ckpt만 있는 경우
+    # # # --------------------------------------------------------
+    # elif cfg.encoder_ckpt_path is not None:
+    #     if not os.path.exists(cfg.encoder_ckpt_path):
+    #         raise FileNotFoundError(
+    #             f"Encoder checkpoint not found: {cfg.encoder_ckpt_path}"
+    #         )
+    #     print("from : ", cfg.encoder_ckpt_path, " encoder (only) weight uploaded")
+    #     state = torch.load(cfg.encoder_ckpt_path, map_location="cpu")
+
+    #     # YOLO / ultralytics / PE 스타일 대응
+    #     if isinstance(state, dict) and "model" in state:
+    #         state = state["model"]
+
+    #     # encoder-only checkpoint 대응
+    #     model.backbone.load_state_dict(state, strict=True)
+
+    # # --------------------------------------------------------
+    # # 5. Head ckpt (선택적, 있으면 로드)
+    # # --------------------------------------------------------
+    # if cfg.head_model_ckpt_path is not None:
+    #     if not os.path.exists(cfg.head_model_ckpt_path):
+    #         raise FileNotFoundError(
+    #             f"Head checkpoint not found: {cfg.head_model_ckpt_path}"
+    #         )
+
+    #     head_state = torch.load(cfg.head_model_ckpt_path, map_location="cpu")
+    #     model.head.load_state_dict(head_state, strict=True)
     return model
 
 
 def load_hai_model_from_run(
     run_dir: str | Path,
     *,
-    ckpt_path: str | None = None,
+    ckpt_path: str | Path = None,
     strict: bool = True,
 ) -> HAI:
     """
@@ -409,6 +428,6 @@ def load_hai_model_from_run(
         ckpt_path = Path(ckpt_path)
         if not ckpt_path.is_absolute():
             ckpt_path = run_dir / ckpt_path
-
+        print("from : ", ckpt_path, " weight uploaded")
         model.load(str(ckpt_path), strict=strict)
     return model

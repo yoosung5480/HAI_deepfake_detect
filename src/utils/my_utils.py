@@ -1,7 +1,9 @@
 import os
 from pathlib import Path
 import csv
-
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
 # ============================================================
 # File I/O Utilities
 # ============================================================
@@ -102,4 +104,73 @@ def save_run_config(
 
     with open(run_dir / "meta.json", "w") as f:
         json.dump({"run_id": run_id, "epochs": train_cfg.get("epochs")}, f, indent=2)
+
+
+
+# =========================================================
+# Save Utils
+# =========================================================
+def save_training_plots(csv_path: Path, save_dir: Path):
+
+
+    save_dir.mkdir(parents=True, exist_ok=True)
+    df = pd.read_csv(csv_path)
+
+    # ---- loss curve ----
+    plt.figure(figsize=(8, 5))
+    plt.plot(df["epoch"], df["train_total_loss"], label="train_total")
+    plt.plot(df["epoch"], df["val_total_loss"], label="val_total")
+    plt.plot(df["epoch"], df["train_ce"], "--", label="train_ce")
+    plt.plot(df["epoch"], df["val_ce"], "--", label="val_ce")
+    plt.legend()
+    plt.xlabel("epoch")
+    plt.ylabel("loss")
+    plt.title("Train vs Validation Loss")
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(save_dir / "loss_curve.png", dpi=150)
+    plt.close()
+
+    # ---- AUC curve ----
+    plt.figure(figsize=(6, 4))
+    plt.plot(df["epoch"], df["val_auc"], marker="o")
+    plt.xlabel("epoch")
+    plt.ylabel("AUC")
+    plt.title("Validation AUC")
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(save_dir / "auc_curve.png", dpi=150)
+    plt.close()
+
+
+
+
+# =========================================================
+# Checkpoint
+# =========================================================
+def save_checkpoint(
+    *,
+    run_dir: Path,
+    model,
+    epoch: int,
+    val_metrics: dict | None = None,
+):
+    ckpt_dir = run_dir / "checkpoints"
+    ckpt_dir.mkdir(exist_ok=True)
+
+    target_model = model.module if hasattr(model, "module") else model
+
+    # 단일 모델 요건: 대회 제출은 별도 inference/model.pt로 만들겠지만,
+    # 학습 중에는 backbone/head를 분리 저장해도 됨(너 기존 방식 유지).
+    ckpt = {
+        "epoch": epoch,
+        "backbone": target_model.backbone.state_dict(),
+        "head": target_model.head.state_dict(),
+    }
+    if val_metrics is not None:
+        ckpt["val_metrics"] = val_metrics
+
+    ckpt_path = ckpt_dir / f"epoch_{epoch}.pt"
+    torch.save(ckpt, ckpt_path)
+    return ckpt_path
 

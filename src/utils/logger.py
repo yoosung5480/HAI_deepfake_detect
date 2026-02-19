@@ -1,5 +1,6 @@
 from rich import print as rprint
-
+from pathlib import Path
+import csv
 from .constants import IS_GLOBAL_ZERO
 
 __all__ = ["print_error", "print_info", "print_warning", "print", "print_warning_once"]
@@ -37,3 +38,32 @@ def print(text="", only_zero_rank=True):
     if only_zero_rank and not IS_GLOBAL_ZERO:
         return
     rprint(text)
+
+# =========================================================
+# Logging
+# =========================================================
+class EpochLogger:
+    def __init__(self, save_path: Path):
+        self.save_path = Path(save_path)
+        self.fieldnames = [
+            "epoch",
+            "train_total_loss",
+            "train_ce",
+            "train_aux",
+            "train_aux2",
+            "val_total_loss",
+            "val_ce",
+            "val_aux",
+            "val_aux2",
+            "val_auc",
+        ]
+        if not self.save_path.exists():
+            self.save_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.save_path, "w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=self.fieldnames)
+                writer.writeheader()
+
+    def log(self, row: dict):
+        with open(self.save_path, "a", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=self.fieldnames)
+            writer.writerow(row)

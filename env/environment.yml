@@ -1,0 +1,22 @@
+
+# 추론코드
+CUDA_VISIBLE_DEVICES=0 python inference.py models/best/checkpoints/best.pt
+
+# 훈련코드
+CUDA_VISIBLE_DEVICES=2,3 torchrun --nproc_per_node=2 train.py --exp step1_G_linear2
+CUDA_VISIBLE_DEVICES=2,3 torchrun --nproc_per_node=2 train.py --exp step2_G_linear2
+
+
+프로젝트 루트/
+├── src/
+├── inference.py
+├── train.py
+├── models/
+│   └── best/checkpoints/best.pt   ← 이것만 남김
+├── train_data/
+├── test_data/
+├── env/
+│   └── requirements.txt
+│   └── enviorment.yml
+│   └── Dockerfile
+│   └── .dockerignore

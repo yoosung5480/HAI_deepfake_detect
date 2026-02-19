@@ -100,6 +100,11 @@ class Loss(Validation, validate_assignment=True):
     supcon_labels: float = 0.0          # SupCon loss weight (default off)
     supcon_temperature: float = 0.1     # τ (only used if supcon_labels > 0)
 
+    # aux multi head
+    aux_lambda : float = 0.0
+    aux_lambda2 : float = 0.0
+
+
 
 
 class LoRA(Validation, validate_assignment=True):

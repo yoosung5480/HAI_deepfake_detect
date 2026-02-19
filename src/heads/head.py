@@ -11,9 +11,20 @@ import torch.nn.functional as F
 # =========================================================
 @dataclass
 class HeadOutput:
-    logits_labels: None | torch.Tensor = None
-    l2_embeddings: torch.Tensor = None
+    # === 기존 ===
+    logits_labels: torch.Tensor | None = None   # main / aux 공통
+    l2_embeddings: torch.Tensor | None = None
     head_embeddings: torch.Tensor | None = None
+
+    # === 추가 (모두 optional) ===
+    aux_logits: torch.Tensor | None = None
+    aux_embeddings: torch.Tensor | None = None
+    aux_loss_terms: dict | None = None
+
+    # === 추가 (모두 optional) ===
+    aux_logits2: torch.Tensor | None = None
+    aux_embeddings2: torch.Tensor | None = None
+    aux_loss_terms2: dict | None = None
 
 
 # =========================================================
@@ -435,4 +446,217 @@ class EmbedMLP3_Linear2(nn.Module):
             logits_labels=logits,
             l2_embeddings=l2_embeddings,
             head_embeddings=z_norm,
+        )
+
+class MultiHeadLinear2(nn.Module):
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        aux_out_dim: int = 1,
+        normalize_inputs: bool = False,
+        detach_classifier_inputs: bool = False,
+        main_detach_policy: HeadGradientPolicy | None = None,
+        aux_detach_policy: HeadGradientPolicy | None = None,
+    ):
+        super().__init__()
+
+        self.main_head = LinearProbe2(
+            input_dim=input_dim,
+            num_classes=num_classes,
+            detach_policy=main_detach_policy,
+            normalize_inputs=normalize_inputs,
+            detach_classifier_inputs=detach_classifier_inputs
+        )
+
+        self.aux_head = LinearProbe2(
+            input_dim=input_dim,
+            num_classes=aux_out_dim,
+            detach_policy=aux_detach_policy,
+            normalize_inputs=normalize_inputs,
+            detach_classifier_inputs=detach_classifier_inputs
+        )
+
+    def forward(self, x: torch.Tensor, **kwargs) -> HeadOutput:
+        out_main = self.main_head(x)
+        out_aux  = self.aux_head(x)
+
+        return HeadOutput(
+            logits_labels=out_main.logits_labels,
+            l2_embeddings=out_main.l2_embeddings,
+            aux_logits=out_aux.logits_labels,
+        )
+
+
+
+
+class Multi3HeadLinear2(nn.Module):
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        aux_out_dim: int = 1,
+        normalize_inputs: bool = False,
+        detach_classifier_inputs: bool = False,
+        main_detach_policy: HeadGradientPolicy | None = None,
+        aux_detach_policy: HeadGradientPolicy | None = None,
+    ):
+        super().__init__()
+
+        self.main_head = LinearProbe2(
+            input_dim=input_dim,
+            num_classes=num_classes,
+            detach_policy=main_detach_policy,
+            normalize_inputs=normalize_inputs,
+            detach_classifier_inputs=detach_classifier_inputs
+        )
+
+        self.aux_head1 = LinearProbe2(
+            input_dim=input_dim,
+            num_classes=aux_out_dim,
+            detach_policy=aux_detach_policy,
+            normalize_inputs=normalize_inputs,
+            detach_classifier_inputs=detach_classifier_inputs
+        )
+
+        self.aux_head2 = LinearProbe2(
+            input_dim=input_dim,
+            num_classes=aux_out_dim,
+            detach_policy=aux_detach_policy,
+            normalize_inputs=normalize_inputs,
+            detach_classifier_inputs=detach_classifier_inputs
+        )
+        
+    def forward(self, x: torch.Tensor, **kwargs) -> HeadOutput:
+        out_main = self.main_head(x)
+        out_aux1  = self.aux_head1(x)
+        out_aux2 = self.aux_head2(x)
+
+        return HeadOutput(
+            logits_labels=out_main.logits_labels,
+            l2_embeddings=out_main.l2_embeddings,
+            aux_logits=out_aux1.logits_labels,
+            aux_logits2=out_aux2.logits_labels,
+        )
+
+
+
+
+class SwiGLUMixerBlock(nn.Module):
+    """
+    Lightweight mixer block (tokenization 없이 벡터 그대로)
+    - input:  (B, d)
+    - output: (B, d)
+
+    y = W_out( SiLU(W_g(x)) * W_v(x) )
+    """
+    def __init__(self, dim: int, expansion: int = 4):
+        super().__init__()
+        hidden = dim * expansion
+        self.gate = nn.Linear(dim, hidden)
+        self.value = nn.Linear(dim, hidden)
+        self.out = nn.Linear(hidden, dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        g = F.silu(self.gate(x))
+        v = self.value(x)
+        return self.out(g * v)
+
+
+class TransformerHead(nn.Module):
+    """
+    ✅ 최종 합의 아키텍처로 재구현 (Single-head, CE-only 용도)
+
+    x ∈ R^1280
+    h = LN(x)
+
+    b = Linear(1280 → 512) + GELU
+    b = Linear(512 → 128)              # baseline (B, 128)
+
+    y = Mixer(b)                       # lightweight, 1-block only (SwiGLU)
+
+    out = b + y
+    logits = Linear(128 → C)
+
+    ----
+    요구사항:
+    - LinearProbe와 동일한 입력/출력 패턴 유지 (HeadOutput)
+    - 기존 파라미터(num_heads, dropout, normalize_inputs 등)는 "안쓰여도" 유지
+    - detach policy 체계 유지
+    """
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        num_heads: int = 4,              # (유지) 현재 구현에서는 사용하지 않음
+        dropout: float = 0.0,            # (유지) 현재 구현에서는 사용하지 않음
+        normalize_inputs: bool = False,
+        detach_classifier_inputs: bool = False,     # LinearProbe 계열과 통일
+        detach_policy: Optional[HeadGradientPolicy] = None,  # 통일
+        # 아래는 확장 여지(기본값으로 고정 운용)
+        proj_dim1: int = 512,
+        proj_dim2: int = 128,
+        mixer_expansion: int = 4,
+    ):
+        super().__init__()
+
+        # --- API 유지용 멤버 (경고/unused 방지) ---
+        self.num_heads = num_heads
+        self.dropout = dropout
+
+        self.normalize_inputs = normalize_inputs
+        self.detach_classifier_inputs = detach_classifier_inputs
+
+        # ✅ policy 통일 (embed path 없음)
+        self.grad_policy = detach_policy or _default_policy_from_flags(
+            detach_classifier_inputs=detach_classifier_inputs,
+            detach_for_embedding=None,
+            has_embed_path=False,
+        )
+
+        # --- architecture ---
+        self.ln = nn.LayerNorm(input_dim)
+
+        self.proj = nn.Sequential(
+            nn.Linear(input_dim, proj_dim1),
+            nn.GELU(),
+            nn.Linear(proj_dim1, proj_dim2),
+        )
+
+        # Mixer는 "delta"만 만들도록 1-block
+        self.mixer = SwiGLUMixerBlock(dim=proj_dim2, expansion=mixer_expansion)
+
+        self.cls = nn.Linear(proj_dim2, num_classes)
+
+    def forward(self, x: torch.Tensor, **kwargs) -> HeadOutput:
+        """
+        x: (B, input_dim)
+        """
+        # (기존 헤드들과 동일) l2_embeddings는 원본 x 기반으로 산출
+        l2_embeddings = F.normalize(x, p=2, dim=1)
+
+        if self.normalize_inputs:
+            x = l2_embeddings
+
+        # classifier 경로 detach 정책 적용
+        x_cls = _detach_if_needed(x, self.grad_policy.classifierPolicy)
+
+        # h = LN(x)
+        h = self.ln(x_cls)
+
+        # baseline projection b: (B, 128)
+        b = self.proj(h)
+
+        # delta y: (B, 128)
+        y = self.mixer(b)
+
+        # residual in same space
+        out = b + y
+
+        logits = self.cls(out)
+
+        return HeadOutput(
+            logits_labels=logits,
+            l2_embeddings=l2_embeddings,
+            head_embeddings=out,
         )

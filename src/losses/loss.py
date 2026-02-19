@@ -18,8 +18,16 @@ class LossInputs:
     logits_labels: None | torch.Tensor = None
     labels: None | torch.Tensor = None
     l2_embeddings: None | torch.Tensor = None
-    head_embeddings: None | torch.Tensor = None        
+    head_embeddings: None | torch.Tensor = None 
+    # === multi-head (optional) ===
+    is_diff: None | torch.Tensor = None        # (B,) 0/1
+    aux_logits: None | torch.Tensor = None     # (B, 1) or (B,)
 
+
+    # === multi-head (optional) === (추가부분)
+    is_reenact: None | torch.Tensor = None        # (B,) 0/1
+    aux_logits2: None | torch.Tensor = None     # (B, 1) or (B,)
+ 
 
 @dataclass
 class LossOutputs:
@@ -28,6 +36,13 @@ class LossOutputs:
     alignment_fake: None | float = None
     alignment_total: None | float = None
     supcon: None | float = None
+    # === multi-head ===
+    aux_loss: None | float = None
+
+    # === multi-head ===
+    aux2_loss: None | float = None
+
+
     total: torch.Tensor | int = 0
 
 
@@ -100,6 +115,13 @@ class Loss(nn.Module):
         labels = inputs.labels
         embeds = inputs.l2_embeddings
         head_embeds = inputs.head_embeddings
+        # === aux inputs ===
+        is_diff = inputs.is_diff
+        aux_logits = inputs.aux_logits
+
+        # ==== aux2 추가 수정부분 ==== 
+        is_reenact = inputs.is_reenact
+        aux_logits2 = inputs.aux_logits2
 
         if logits is None or labels is None:
             raise ValueError("logits_labels and labels must be provided")
@@ -109,7 +131,13 @@ class Loss(nn.Module):
 
         # ---- CE (항상 동일하게 존재)
         if self.config.ce_labels > 0:
-            ce = F.cross_entropy(logits, labels, label_smoothing=self.config.label_smoothing)
+            weight = torch.tensor([1.5, 1.0], device=logits.device)
+            ce = F.cross_entropy(
+                logits,
+                labels,
+                weight=weight,
+                label_smoothing=self.config.label_smoothing,
+            )
             out.ce_labels = float(ce.detach())
             out.total = out.total + self.config.ce_labels * ce
 
@@ -133,11 +161,6 @@ class Loss(nn.Module):
                 supcon = zero
             out.total = out.total + self.config.supcon_labels * supcon
             out.supcon = float(supcon.detach())
-            # LossOutputs에 supcon 기록하고 싶으면 필드 추가 추천(아래 참고)
-
-
-
-        # ---- Align (DDP-safe)
         if embeds is not None:
             zero = embeds.sum() * 0.0  # 그래프 연결된 0
 
@@ -162,6 +185,54 @@ class Loss(nn.Module):
             out.alignment_real = float(align_real.detach())
             out.alignment_fake = float(align_fake.detach())
             out.alignment_total = float((align_real + align_fake).detach())
+
+        # --------------------------------------------------
+        # Aux loss1 (diffusion inpaint risk signal)
+        # --------------------------------------------------
+        if (
+            self.config.aux_lambda > 0
+            and aux_logits is not None
+            and is_diff is not None
+        ):
+            lam = self.config.aux_lambda
+
+            aux_logits_ = aux_logits.view(-1)
+            is_diff_ = is_diff.float().view(-1)
+
+            zero = aux_logits_.sum() * 0.0
+            aux_loss = zero
+
+            # ✅ positive가 있을 때만 계산 (힌트용)
+            if is_diff_.sum() > 0:
+                aux_loss = F.binary_cross_entropy_with_logits(aux_logits_, is_diff_)
+
+            out.aux_loss = float(aux_loss.detach())
+            out.total = out.total + lam * aux_loss
+
+
+        # --------------------------------------------------
+        # Aux loss2 (reenactment risk signal)
+        # --------------------------------------------------
+        if (
+            self.config.aux_lambda2 > 0
+            and aux_logits2 is not None
+            and is_reenact is not None
+        ):
+            lam2 = self.config.aux_lambda2
+
+            aux_logits2_ = aux_logits2.view(-1)
+            is_reenact_ = is_reenact.float().view(-1)
+
+            zero = aux_logits2_.sum() * 0.0
+            aux2_loss = zero
+
+            # ✅ positive가 있을 때만 계산 (힌트용)
+            if is_reenact_.sum() > 0:
+                aux2_loss = F.binary_cross_entropy_with_logits(aux_logits2_, is_reenact_)
+
+            out.aux2_loss = float(aux2_loss.detach())
+            out.total = out.total + lam2 * aux2_loss
+
 
         if isinstance(out.total, torch.Tensor) and torch.isnan(out.total):
             print("[yellow]NaN loss detected, returning zero loss")

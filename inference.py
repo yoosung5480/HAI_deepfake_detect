@@ -232,9 +232,6 @@ src/
                     TEST_007.jpg,0.8
 
     from GenD.src.retinaface import prepare_model
-
-
-
 ''' 
 import os
 import csv
@@ -243,6 +240,7 @@ import torch
 import cv2
 import numpy as np
 import pandas as pd
+import argparse
 from pathlib import Path
 from PIL import Image
 from typing import List, Tuple, Dict, Iterator
@@ -266,9 +264,20 @@ from src.utils.my_paths import (
 from torchvision import transforms
 from timm.data.constants import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
 
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="HAI inference")
+    parser.add_argument(
+        "ckpt_path",
+        type=str,
+        help="Path to HAI model checkpoint (.pt)",
+    )
+    return parser.parse_args()
+
+
 HAI_TRANSFORM = transforms.Compose([
     transforms.Resize(
-        (448, 448),
+        (336, 336),
         interpolation=transforms.InterpolationMode.BICUBIC,
     ),
     transforms.ToTensor(),
@@ -284,107 +293,17 @@ HAI_TRANSFORM = transforms.Compose([
 # MODEL_ID = "yermandy/GenD_PE_L"
 # LOCAL_MODEL_DIR = "./models/GenD_PE_L"
 SUBMISSION_DIR = Path("./submissions")
-BATCH_SIZE = 200
+BATCH_SIZE = 256
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # video aggregation 정책용 (k* 비율)
 K_STAR_RATIO = 0.4  # 0.3~0.5 사이 추천. 0.4로 둠.
-
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".webp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 
-hai_model_ckpt_path = "/SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/checkpoints/epoch_5.pt"  
-cfg_save_path = "/SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/"
+# hai_model_ckpt_path = "runs/PE_G_step1_16_transformer_head_20260202_194846/checkpoints/epoch_2.pt"  
 
-
-# case1. 코사인분류기 2층 mlp -> 0.868
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/checkpoints/epoch_4.pt  
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/
-
-# case2. 코사인분류기 3층 mlp -> 0.840
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear3_20260120_202658/checkpoints/epoch_2.pt
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear3_20260120_202658/
-
-# case3. 코사인분류기 3층 mlp 
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear3_20260120_202658/checkpoints/epoch_22.pt
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/
-
-# case4. 코사인분류기 2층 mlp
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/checkpoints/epoch_12.pt  
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/
-
-# case5. 코사인분류기 2층 mlp
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/checkpoints/epoch_16.pt  
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_cosine_linear2_20260120_202543/
-
-# case6. 임베딩 + mlp1층
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_embed_mlp3_linear1_20260123_005133/checkpoints/epoch_20.pt -> 62%
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_embed_mlp3_linear1_20260123_005133/
-
-# case7. 임베딩 + mlp2층
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_embed_mlp3_linear2_20260123_004834/checkpoints/epoch_20.pt  -> 60%
-# /SSD4/home/yoosung/HAI/runs/PE_L_STEP1_embed_mlp3_linear2_20260123_004834/
-
-# case8. G모델 step1 25에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_25.pt -> 0.8631350267
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-
-# case9. G모델 step1 20에포크 (이미지크기 336으로 실수함, 448로 다시.)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_20.pt -> 0.922979798
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_20.pt -> 0.8622623292
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-
-# case10. G모델 step1 15에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_15.pt -> 0.8725675876	
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-
-# case11. G모델 step1 10에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_10.pt -> 0.8718991384	
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-
-# case12. G모델 step1 5에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446/checkpoints/epoch_5.pt -> 0.8589757873
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP1_linear2_260123_20260125_142446
-
-
-# case13. G모델 step2 3에포크 (이미지크기 336으로 실수함, 448로 다시.)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_3.pt -> 0.8969102793 (336, 336)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_3.pt -> 0.921865716 (448, 448)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-
-# case14. G모델 step2 2에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_2.pt -> 0.9381870172 
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-
-
-# case15. G모델 step2 5에포크
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_5.pt -> 0.910724896
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-
-# case16. G모델 step2 2에포크 (pretrained 15epochs)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260128_135515/checkpoints/epoch_2.pt -> 0.9385398099
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260128_135515/
-
-# case17. G모델 step2 5에포크 (pretrained 15epochs)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_4.pt -> 0.9130644682
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-
-# case17. G모델 step2 5에포크 (pretrained 15epochs)
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/checkpoints/epoch_1.pt -> 0.9442401961
-# /SSD4/home/yoosung/HAI/runs/PE_G_STEP2_linear2_20260127_205100/
-
-# case19. G모델 step2 2에포크, DFD 데이터셋 제거
-# /SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/checkpoints/epoch_2.pt
-# /SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/
-
-# case19. G모델 step2 2에포크, DFD 데이터셋 제거
-# /SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/checkpoints/epoch_2.pt
-# /SSD4/home/yoosung/HAI/runs/PE_G_NO_DFD_STEP2_linear2_20260129_014014/
-
-# CUDA_VISIBLE_DEVICES=0 python inference.py
-# =========================
+# CUDA_VISIBLE_DEVICES=0 python inference.py /SSD4/home/yoosung/HAI/runs/PE_L_STEP2_inpaint10k_linear2_epochs12_20260208_152017/checkpoints/epoch_2.pt
 # Utils: batch generator
 # =========================
 def iter_image_batches_from_config(
@@ -427,30 +346,6 @@ def bgr_list_to_pil(images_bgr: List[np.ndarray]) -> List[Image.Image]:
         out.append(Image.fromarray(rgb))
     return out
 
-
-# =========================
-# Model inference (batch)
-# =========================
-# @torch.inference_mode()
-# def infer_batch(model: GD, images_pil: List[Image.Image]) -> Tuple[List[float], List[float]]:
-#     """
-#     return:
-#         real_ps: List[float]
-#         fake_ps: List[float]
-#     """
-#     # (B, 3, H, W) CPU 텐서
-#     batch = torch.stack([model.backbone.preprocess(img) for img in images_pil])
-
-#     # GPU로 이동
-#     batch = batch.to(DEVICE, non_blocking=True)
-
-#     # forward
-#     logits = model(batch)  # (B, 2)
-#     probs = torch.softmax(logits, dim=-1)  # (B, 2)
-
-#     real_ps = probs[:, 0].detach().cpu().tolist()
-#     fake_ps = probs[:, 1].detach().cpu().tolist()
-#     return real_ps, fake_ps
 
 @torch.inference_mode()
 def infer_batch(model, images_pil: List[Image.Image]) -> Tuple[List[float], List[float]]:
@@ -569,6 +464,8 @@ def aggregate_video_prob(fake_ps: List[float], real_ps: List[float], k_star_rati
 # Main pipeline
 # =========================
 def main():
+    args = parse_args()
+    hai_model_ckpt_path = args.ckpt_path
     print("RAW_TEST_DIR:", RAW_TEST_DIR)
     print("PREPROCESSED_DIR:", PREPROCESSED_DIR)
     print("TEST_CONFIG_PATH:", TEST_CONFIG_PATH)
@@ -595,18 +492,7 @@ def main():
     # 전처리 단계에서 작성된 face flag 로드 (없어도 됨)
     face_flag_map = load_face_flags_from_existing_submission_info(SUBMISSION_INFO_PATH)
 
-    # -------------------------
-    # 2) 모델 로드
-    # -------------------------
-    # if LOCAL_MODEL_DIR and os.path.exists(LOCAL_MODEL_DIR):
-    #     print(f"[INFO] Loading model from local path: {LOCAL_MODEL_DIR}")
-    #     model = GD.from_pretrained(LOCAL_MODEL_DIR)
-    # else:
-    #     print(f"[INFO] Downloading model: {MODEL_ID}")
-    #     model = GD.from_pretrained(MODEL_ID, cache_dir="./models")
-    # =========================
-    # 2) 모델 로드 (HAI)
-    # =========================
+
     ckpt_path = Path(hai_model_ckpt_path)
     if not ckpt_path.exists():
         raise FileNotFoundError(f"HAI checkpoint not found: {ckpt_path}")
@@ -639,9 +525,6 @@ def main():
     model.load(str(ckpt_path), strict=True)
 
     # 4) device / eval
-    model.to(DEVICE)
-    model.eval()
-
     model.to(DEVICE)
     model.eval()
 

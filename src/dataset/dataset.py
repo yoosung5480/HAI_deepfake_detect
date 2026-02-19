@@ -2,16 +2,18 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Callable
+import random
 
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageFile
+from PIL import Image, ImageFile, UnidentifiedImageError
 from tqdm import tqdm
 
 from src.utils import logger
 from src.utils.logger import print
-
+from src.utils.my_paths import PROJECT_ROOT
 from .base import BaseDataset
+
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
@@ -70,7 +72,7 @@ class DeepfakeDataset(BaseDataset):
                 paths = [path.strip() for path in paths]
 
                 # If files do not exist, append root of 'file' to each path
-                root = file_with_paths.rsplit("/", 1)[0]
+                # root = file_with_paths.rsplit("/", 1)[0]
 
                 def process_path(root, path):
                     # 1) 절대경로면 그대로 사용
@@ -79,13 +81,13 @@ class DeepfakeDataset(BaseDataset):
                         return path
 
                     # 2) 상대경로면 root 붙이기
-                    full_path = os.path.join(root, path)
+                    full_path = os.path.join(PROJECT_ROOT, path)
                     assert os.path.exists(full_path), f"File not found: {full_path}"
                     return full_path
 
 
                 with ThreadPoolExecutor(max_workers) as executor:
-                    process_with_root = partial(process_path, root)
+                    process_with_root = partial(process_path, PROJECT_ROOT)
                     paths = list(
                         tqdm(
                             executor.map(process_with_root, paths),
@@ -172,6 +174,11 @@ class DeepfakeDataset(BaseDataset):
 
         return source2uid
 
+
+     # 디렉토리구조:  / <생성방식> / <source_name> / <영상제목> / <프레임번호.png>
+    # /SSD4/home/yoosung/HAI/datasets/DF40/hyperreenact/frames/001_870/000.png              #
+    # /SSD4/home/yoosung/HAI/datasets/DF40/wav2lip/frames/001_bLGTrz1Zolk_50015/000.png     # 생성방식 == "wav2lip" or 생성방식 == "hyperreenact" : is_reenact=1
+    # /SSD4/home/yoosung/HAI/datasets/DIFF/inpaint/all/0.png                                # source_name == "inpaint" && label == 1 : is_diff=1 (real이 아니고, inpaint에서 나온거면 is_diff = 1)
     def _video_path2uid(self) -> dict[str, int]:
         video_paths = [self.get_video_path(file) for file in self.files]
         unique_videos = list(np.unique(video_paths))
@@ -232,8 +239,17 @@ class DeepfakeDataset(BaseDataset):
 
     def __getitem__(self, idx):
         path = self.files[idx]
-        image = Image.open(path)
+        try:
+            image = Image.open(path).convert("RGB")
+        except (UnidentifiedImageError, OSError) as e:
+            # ⚠️ fallback: 다른 index로 대체
+            new_idx = random.randint(0, len(self.files) - 1)
+            return self.__getitem__(new_idx)
+
+        if image.mode != "RGB":
+            image = image.convert("RGB")
         source = self.get_source_from_file(path)
+        dataset = self.get_dataset_from_file(path)
         video_path = self.get_video_path(path)
         label = self.labels[idx]
 
@@ -245,6 +261,20 @@ class DeepfakeDataset(BaseDataset):
         if self.preprocess is not None:
             image = self.preprocess(image)
 
+        # diffusion inpaint cue
+        is_diff = 1 if (
+            source == "inpaint"
+            and label == 1
+        ) else 0
+
+        # reenactment cue
+        is_reenact = 1 if dataset in {"wav2lip", "hyperreenact"} else 0
+        
+        ## 해야할일
+        # 디렉토리구조:  / <생성방식> / <source_name> / <영상제목> / <프레임번호.png>
+        # /SSD4/home/yoosung/HAI/datasets/DF40/hyperreenact/frames/001_870/000.png              #
+        # /SSD4/home/yoosung/HAI/datasets/DF40/wav2lip/frames/001_bLGTrz1Zolk_50015/000.png     # 생성방식 == "wav2lip" or 생성방식 == "hyperreenact" : is_reenact=1
+        # /SSD4/home/yoosung/HAI/datasets/DIFF/inpaint/all/0.png                                # source_name == "inpaint" && label == 1 : is_diff=1 (real이 아니고, inpaint에서 나온거면 is_diff = 1)
         output = {
             "idx": idx,
             "image": image,
@@ -254,6 +284,7 @@ class DeepfakeDataset(BaseDataset):
             "source_uid": self.source2uid[source],
             "frame": self.get_frame_from_file(path),
             "video_uid": self.video_path2uid[video_path],
+            "is_diff": is_diff, 
+            "is_reenact" : is_reenact,          # 추가사항
         }
-
         return output

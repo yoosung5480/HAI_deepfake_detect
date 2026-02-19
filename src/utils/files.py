@@ -1,5 +1,5 @@
 from glob import glob
-from src.utils.my_paths import FF_YOUTUBE_BASE, FF_ACTOR_BASE, DIFF_BASE, STEP1_BASE, STEP2_BASE, VAL_BASE
+from src.utils.my_paths import FF_YOUTUBE_BASE, FF_ACTOR_BASE, DIFF_BASE, STEP1_BASE, STEP2_BASE, VAL_BASE, STEP2_ALL_BASE, STEP2_INPAINT10K_BASE
 
 # FF_YOUTUBE_BASE = "/home/jeongyuseong/바탕화면/forgery/HAI/config/datasets/FF_youtube"
 # FF_ACTOR_BASE   = "/home/jeongyuseong/바탕화면/forgery/HAI/config/datasets/FF_actor"
@@ -174,39 +174,56 @@ class STEP1:
     val = test.map(to_val)
 
 #######################################################
-
-class STEP2:
+class STEP2_all:
     """Diffusion-based dataset (Inpaint only)"""
+
+    class ALL:
+        test = Files(
+            f"{STEP2_ALL_BASE}/test/fake.txt",
+            f"{STEP2_ALL_BASE}/test/real.txt",
+        )
+    def to_train(f) -> str:
+        return f.replace("/test/", "/train/")
+
+    def to_val(f) -> str:
+        return f.replace("/test/", "/val/")
+
+    test = Files(ALL.test).unique()
+    train = test.map(to_train)
+    val = test.map(to_val)
+
+class STEP2_inpaint10k:
+    """Diffusion-based dataset (Inpaint 10k only)"""
 
     class Inpaint:
         test = Files(
-            f"{STEP2_BASE}/test/inpaint.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/inpaint.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     class Hyper:
         test = Files(
-            f"{STEP2_BASE}/test/hyperreenact.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/hyperreenact.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     class Wav2lip:
         test = Files(
-            f"{STEP2_BASE}/test/wav2lip.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/wav2lip.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     class E4S:
         test = Files(
-            f"{STEP2_BASE}/test/fsgan.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/fsgan.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     class FSGAN:
         test = Files(
-            f"{STEP2_BASE}/test/inpaint.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/inpaint.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     class DFD:
         test = Files(
-            f"{STEP2_BASE}/test/DFD.txt",
-            f"{STEP2_BASE}/test/real.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/DFD.txt",
+            f"{STEP2_INPAINT10K_BASE}/test/real.txt",
         )
     def to_train(f) -> str:
         return f.replace("/test/", "/train/")
@@ -284,10 +301,14 @@ class FF_actor:
 
 class DIFF:
     """Diffusion-based dataset (Inpaint only)"""
-
     class Inpaint:
         test = Files(
             f"{DIFF_BASE}/test/inpaint.txt",
+            f"{DIFF_BASE}/test/real.txt",
+        )
+    class FaceSwap:
+        test = Files(
+            f"{DIFF_BASE}/test/faceswap.txt",
             f"{DIFF_BASE}/test/real.txt",
         )
 
@@ -297,9 +318,30 @@ class DIFF:
     def to_val(f) -> str:
         return f.replace("/test/", "/val/")
 
-    test = Files(Inpaint.test).unique()
+    test = Files(Inpaint.test + FaceSwap.test).unique()
     train = test.map(to_train)
     val = test.map(to_val)
+
+
+# class DIFF_faceswap:
+#     """Diffusion-based dataset (faceswap only)"""
+#     class FaceSwap:
+#         test = Files(
+#             f"{DIFF_BASE}/test/faceswap.txt",
+#             f"{DIFF_BASE}/test/real.txt",
+#         )
+
+#     def to_train(f) -> str:
+#         return f.replace("/test/", "/train/")
+
+#     def to_val(f) -> str:
+#         return f.replace("/test/", "/val/")
+
+#     test = Files(FaceSwap.test).unique()
+#     train = test.map(to_train)
+#     val = test.map(to_val)
+
+
 
 #########################################################################################################################
 
